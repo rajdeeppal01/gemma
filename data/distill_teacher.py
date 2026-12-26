@@ -5,16 +5,28 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
-from openai import OpenAI
+from openai import OpenAI, RateLimitError
 
 from env.store import MockStoreDB
 from env.tools import TOOL_SCHEMAS, execute_tool
 from eval.run_eval import POLICY_PATH, load_dataset, score_case
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def _create_with_retry(client: OpenAI, **kwargs: Any) -> Any:
+    for attempt in range(5):
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError:
+            wait_s = 15 * (attempt + 1)
+            print(f"[rate-limit] 429 hit, sleeping {wait_s}s before retry...")
+            time.sleep(wait_s)
+    return client.chat.completions.create(**kwargs)
 
 
 def collect_trajectory(
@@ -34,7 +46,8 @@ def collect_trajectory(
     final_reply = ""
 
     for _ in range(max_turns):
-        resp = client.chat.completions.create(
+        resp = _create_with_retry(
+            client,
             model=model,
             messages=messages,
             tools=TOOL_SCHEMAS,

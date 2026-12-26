@@ -72,6 +72,20 @@ def run_mock_agent(case: dict[str, Any], db: MockStoreDB) -> tuple[str, list[dic
     return f"Your order status is currently {order['status']}.", calls, 90, 15
 
 
+def _create_with_retry(client: Any, **kwargs: Any) -> Any:
+    """Call chat.completions.create with automatic backoff on 429 rate limits."""
+    from openai import RateLimitError
+
+    for attempt in range(5):
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError:
+            wait_s = 15 * (attempt + 1)
+            print(f"[rate-limit] 429 hit, sleeping {wait_s}s before retry...")
+            time.sleep(wait_s)
+    return client.chat.completions.create(**kwargs)
+
+
 def run_openai_compat_agent(
     case: dict[str, Any],
     db: MockStoreDB,
@@ -94,7 +108,8 @@ def run_openai_compat_agent(
     completion_tokens = 0
 
     for _ in range(max_turns):
-        resp = client.chat.completions.create(
+        resp = _create_with_retry(
+            client,
             model=model,
             messages=messages,
             tools=TOOL_SCHEMAS,
@@ -167,11 +182,15 @@ def main() -> None:
     parser.add_argument("--base-url", default=None)
     parser.add_argument("--api-key-env", default="OPENAI_API_KEY")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
+    parser.add_argument("--limit", type=int, default=0, help="Run only the first N cases (0 = all)")
+    parser.add_argument("--delay", type=float, default=0.0, help="Seconds to sleep between cases (useful for free-tier RPM)")
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
     policy_text = POLICY_PATH.read_text(encoding="utf-8")
     cases = load_dataset(args.dataset)
+    if args.limit > 0:
+        cases = cases[: args.limit]
 
     api_key = ""
     if args.provider == "openai-compat":
@@ -211,6 +230,8 @@ def main() -> None:
                 **score,
             }
         )
+        if args.delay > 0:
+            time.sleep(args.delay)
 
     passed_count = sum(1 for r in results if r["passed"])
     p50 = statistics.median(latencies_ms) if latencies_ms else 0.0
