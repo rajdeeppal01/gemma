@@ -32,7 +32,17 @@ python -m eval.run_eval --provider openai-compat --base-url https://generativela
 
 ## Benchmark Results (10-Case Starter Suite)
 
-| Model | Provider | Pass Rate | Latency p50 | Latency p95 | Tokens (10 tickets) | Key Failure |
+| Model | Stack | Pass Rate | Output Tokens | Latency p50 | Latency p95 | Key Finding / Failure |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| `gemini-3.5-flash-lite` | API (`openai-compat`) | **9/10 (90.0%)** | **4,875.9 ms** | **8,167.2 ms** | 18,542 in / 972 out | `high_value_escalation`: called `issue_refund` on $320 order instead of `escalate_to_human` (9.1s) |
-| `gemma-4-E4B-it` (fine-tuned) | `vLLM` (pending) | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _Run `notebooks/gemma4_kim_colab.ipynb`_ |
+| `gemini-3.5-flash-lite` | Frontier API (`openai-compat`) | 9/10 (90.0%) | 972 | **4,875.9 ms** | **8,167.2 ms** | `high_value_escalation`: auto-issued `$320` refund instead of calling `escalate_to_human` (9.1s) |
+| `google/gemma-4-E4B-it` (zero-shot) | 4-bit NF4 HF `generate()` (T4) | 9/10 (90.0%) | 1,255 | 15,715.2 ms | 27,810.8 ms | `eligible_refund_within_30d`: called `get_order` only, skipped `issue_refund` |
+| **`google/gemma-4-E4B-it` + LoRA** | 4-bit NF4 HF `generate()` (T4) | **10/10 (100.0%)** | **637** | 13,305.4 ms | 25,380.7 ms | **Fixed all failures; -49% output tokens vs zero-shot, -34% vs Gemini; `high_value_escalation` dropped 55.1s → 23.8s** |
+
+### Real Engineering Findings (What Worked & What Failed)
+- **What worked (Accuracy & Token Efficiency):** QLoRA fine-tuning on 120 verified multi-turn traces (`mean_token_accuracy`: `81.8%` → `98.7%` in 2 epochs / 12 min on a free T4) pushed Gemma 4 E4B from **90% → 100%**, beating `gemini-3.5-flash-lite` on the `$250` escalation policy check while cutting completion tokens by **49%** vs zero-shot (**34%** vs Gemini).
+- **What didn't win yet (Latency):** Naive unbatched 4-bit `bitsandbytes` HF `generate()` on a Tesla T4 (SM 7.5) is slower (`13.3s` p50) than Gemini's served API (`4.9s` p50) because it lacks prefix caching, CUDA graphs, and fused quantized kernels. Serving on an L4/A10G (24GB+) via `vLLM` with `--enable-prefix-caching` is the next step to beat Gemini on latency too.
+- **Bugs & hardware limits encountered and fixed:**
+  1. Gemma 4's Jinja chat template requires `tool_calls[].function.arguments` as a JSON **object**, not a string.
+  2. Gemma 4 wraps vision/audio projections in `Gemma4ClippableLinear`, which `peft` cannot LoRA-target—fixed by targeting only language-model `nn.Linear` layers (258 layers).
+  3. Tesla T4 (SM 7.5) lacks native `bfloat16` GEMMs—fixed by checking `get_device_capability()[0] >= 8` and forcing `float16`.
+  4. `vLLM 0.36.0` removed `--quantization bitsandbytes`, and `int8_per_channel_weight_only` only quantized MoE layers (`linear=None`), leaving dense Gemma 4 E4B at `14.37 GiB` (OOM on `14.56 GiB` T4). Built `eval/run_local_peft.py` for clean 4-bit T4 evaluation.
