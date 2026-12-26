@@ -58,7 +58,7 @@ def collect_trajectory(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate verified SFT traces from a teacher API.")
-    parser.add_argument("--model", default="gemini-2.5-flash")
+    parser.add_argument("--model", default="gemini-3.5-flash-lite")
     parser.add_argument("--base-url", default="https://generativelanguage.googleapis.com/v1beta/openai/")
     parser.add_argument("--api-key-env", default="GEMINI_API_KEY")
     parser.add_argument("--input", type=Path, default=ROOT / "data" / "train_prompts.jsonl")

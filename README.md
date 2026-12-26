@@ -27,5 +27,5 @@ python -m eval.run_eval --provider mock --output results/mock_baseline.json
 
 Once you have an API key (e.g. `OPENAI_API_KEY` or `GEMINI_API_KEY`), run against a frontier baseline or local/remote vLLM server:
 ```bash
-python -m eval.run_eval --provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai/ --model gemini-2.5-flash --api-key-env GEMINI_API_KEY --output results/gemini_flash.json
+python -m eval.run_eval --provider openai-compat --base-url https://generativelanguage.googleapis.com/v1beta/openai/ --model gemini-3.5-flash-lite --api-key-env GEMINI_API_KEY --output results/gemini_flash.json
 ```
