@@ -69,13 +69,26 @@ def main() -> None:
 
     dataset = dataset.map(format_row, remove_columns=dataset.column_names)
 
+    proj_names = {"q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"}
+    target_modules = sorted(
+        {
+            name
+            for name, mod in model.named_modules()
+            if isinstance(mod, torch.nn.Linear)
+            and name.rsplit(".", 1)[-1] in proj_names
+            and "vision" not in name
+            and "audio" not in name
+        }
+    )
+    print(f"Applying LoRA to {len(target_modules)} language-model Linear layers (skipping Gemma4ClippableLinear vision/audio towers).")
+
     lora_config = LoraConfig(
         r=args.lora_r,
         lora_alpha=args.lora_r * 2,
         lora_dropout=0.05,
         bias="none",
         task_type="CAUSAL_LM",
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        target_modules=target_modules,
     )
 
     sft_config = SFTConfig(
