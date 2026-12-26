@@ -196,7 +196,10 @@ def main() -> None:
     if args.provider == "openai-compat":
         api_key = os.environ.get(args.api_key_env, "")
         if not api_key:
-            raise SystemExit(f"Missing API key in env var: {args.api_key_env}")
+            if args.base_url and ("localhost" in args.base_url or "127.0.0.1" in args.base_url):
+                api_key = "EMPTY"
+            else:
+                raise SystemExit(f"Missing API key in env var: {args.api_key_env}")
 
     results = []
     latencies_ms = []

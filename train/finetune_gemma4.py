@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import torch
@@ -44,8 +45,22 @@ def main() -> None:
     dataset = load_dataset("json", data_files=str(args.train_file), split="train")
 
     def format_row(row: dict) -> dict:
+        messages = []
+        for msg in row["messages"]:
+            msg_copy = dict(msg)
+            if msg_copy.get("tool_calls"):
+                fixed_calls = []
+                for tc in msg_copy["tool_calls"]:
+                    tc_copy = dict(tc)
+                    fn = dict(tc_copy["function"])
+                    if isinstance(fn.get("arguments"), str):
+                        fn["arguments"] = json.loads(fn["arguments"])
+                    tc_copy["function"] = fn
+                    fixed_calls.append(tc_copy)
+                msg_copy["tool_calls"] = fixed_calls
+            messages.append(msg_copy)
         text = tokenizer.apply_chat_template(
-            row["messages"],
+            messages,
             tools=row.get("tools"),
             tokenize=False,
             add_generation_prompt=False,
