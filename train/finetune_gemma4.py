@@ -25,10 +25,13 @@ def main() -> None:
     parser.add_argument("--lora-r", type=int, default=16)
     args = parser.parse_args()
 
+    has_bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8
+    compute_dtype = torch.bfloat16 if has_bf16 else torch.float16
+
     bnb_config = BitsAndBytesConfig(
         load_in_4bit=True,
         bnb_4bit_quant_type="nf4",
-        bnb_4bit_compute_dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16,
+        bnb_4bit_compute_dtype=compute_dtype,
         bnb_4bit_use_double_quant=True,
     )
 
@@ -39,6 +42,7 @@ def main() -> None:
     model = AutoModelForCausalLM.from_pretrained(
         args.model,
         quantization_config=bnb_config,
+        dtype=compute_dtype,
         device_map="auto",
     )
 
@@ -99,8 +103,8 @@ def main() -> None:
         learning_rate=args.lr,
         logging_steps=10,
         save_strategy="epoch",
-        bf16=torch.cuda.is_bf16_supported(),
-        fp16=not torch.cuda.is_bf16_supported(),
+        bf16=has_bf16,
+        fp16=not has_bf16,
         dataset_text_field="text",
         max_length=2048,
     )
