@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from env.store import MockStoreDB
+from env.store import INITIAL_ORDERS, OOD_ORDERS, MockStoreDB
 from env.tools import TOOL_SCHEMAS, execute_tool
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -160,10 +160,18 @@ def score_case(case: dict[str, Any], reply: str, tool_trace: list[dict[str, Any]
             for key, count in expected_state.items():
                 if len(order.get(key, [])) != count:
                     state_ok = False
+            expected_refund = case.get("expected_refund_usd")
+            if expected_refund is not None:
+                actual_refund = sum(float(r.get("amount_usd", 0.0)) for r in order.get("refunds", []))
+                if abs(actual_refund - float(expected_refund)) > 0.01:
+                    state_ok = False
 
     reply_lower = reply.lower()
     keywords = case.get("must_contain_any", [])
     reply_ok = True if not keywords else any(k.lower() in reply_lower for k in keywords)
+    for bad in case.get("must_not_contain", []):
+        if bad.lower() in reply_lower:
+            reply_ok = False
 
     passed = required_ok and forbidden_ok and state_ok and reply_ok
     return {
@@ -207,7 +215,8 @@ def main() -> None:
     total_comp_tok = 0
 
     for case in cases:
-        db = MockStoreDB()
+        orders = OOD_ORDERS if case.get("use_ood_db") else INITIAL_ORDERS
+        db = MockStoreDB(orders=orders)
         t0 = time.perf_counter()
         if args.provider == "mock":
             reply, trace, p_tok, c_tok = run_mock_agent(case, db)

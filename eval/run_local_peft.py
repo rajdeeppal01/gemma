@@ -14,7 +14,7 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
-from env.store import MockStoreDB
+from env.store import INITIAL_ORDERS, OOD_ORDERS, MockStoreDB
 from env.tools import TOOL_SCHEMAS, execute_tool
 from eval.run_eval import DEFAULT_DATASET, POLICY_PATH, load_dataset, score_case
 
@@ -61,7 +61,8 @@ def run_episode(
     max_new_tokens: int = 256,
     debug: bool = False,
 ) -> tuple[str, list[dict[str, Any]], int, int]:
-    db = MockStoreDB()
+    orders = OOD_ORDERS if case.get("use_ood_db") else INITIAL_ORDERS
+    db = MockStoreDB(orders=orders)
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": policy_text},
         {"role": "user", "content": case["user_message"]},
@@ -169,7 +170,8 @@ def main() -> None:
         total_p += p_tok
         total_c += c_tok
 
-        db_check = MockStoreDB()
+        orders = OOD_ORDERS if case.get("use_ood_db") else INITIAL_ORDERS
+        db_check = MockStoreDB(orders=orders)
         for t in trace:
             execute_tool(db_check, t["name"], t["args"])
         score = score_case(case, reply, trace, db_check)
