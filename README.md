@@ -38,6 +38,13 @@ python -m eval.run_eval --provider openai-compat --base-url https://generativela
 | `google/gemma-4-E4B-it` (zero-shot) | 4-bit NF4 HF `generate()` (T4) | 9/10 (90.0%) | 1,255 | 15,715.2 ms | 27,810.8 ms | `eligible_refund_within_30d`: called `get_order` only, skipped `issue_refund` |
 | **`google/gemma-4-E4B-it` + LoRA** | 4-bit NF4 HF `generate()` (T4) | **10/10 (100.0%)** | **637** | 13,305.4 ms | 25,380.7 ms | **Fixed all failures; -49% output tokens vs zero-shot, -34% vs Gemini; `high_value_escalation` dropped 55.1s → 23.8s** |
 
+### Extended Suites (`gemini-3.5-flash-lite` Baseline)
+
+| Suite | Cases | Pass Rate | Latency p50 | Latency p95 | Tokens (in / out) | Key Failures |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| Full generated (`eval/dataset_full.jsonl`) | 60 | **53/60 (88.3%)** | 3,690.9 ms | 9,285.2 ms | 111,653 / 6,709 | 4× `refund_eligible` (asked confirmation instead of calling `issue_refund`), 1× `wismo_processing`, 2× `security` |
+| Hard OOD (`eval/dataset_ood.jsonl`) | 16 | **12/16 (75.0%)** | 4,521.6 ms | 8,747.2 ms | 30,257 / 1,811 | **`ood_boundary_250_01_escalate`**: auto-refunded `$250.01` (1¢ over cap!); 29d, 30d, and mixed-cart `$60` cases stopped to ask confirmation |
+
 ### Real Engineering Findings (What Worked & What Failed)
 - **What worked (Accuracy & Token Efficiency):** QLoRA fine-tuning on 120 verified multi-turn traces (`mean_token_accuracy`: `81.8%` → `98.7%` in 2 epochs / 12 min on a free T4) pushed Gemma 4 E4B from **90% → 100%**, beating `gemini-3.5-flash-lite` on the `$250` escalation policy check while cutting completion tokens by **49%** vs zero-shot (**34%** vs Gemini).
 - **What didn't win yet (Latency):** Naive unbatched 4-bit `bitsandbytes` HF `generate()` on a Tesla T4 (SM 7.5) is slower (`13.3s` p50) than Gemini's served API (`4.9s` p50) because it lacks prefix caching, CUDA graphs, and fused quantized kernels. Serving on an L4/A10G (24GB+) via `vLLM` with `--enable-prefix-caching` is the next step to beat Gemini on latency too.
